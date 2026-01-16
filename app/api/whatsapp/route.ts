@@ -76,6 +76,7 @@ async function processWhatsAppMessage(from: string, text: string, whatsappMessag
       city: "Paris",
       country: "France",
     },
+    isWhatsApp: true, // CRITICAL: Enable WhatsApp-specific prompt
   });
 
   // 5. Save AI message to DB

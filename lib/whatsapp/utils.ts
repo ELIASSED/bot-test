@@ -229,7 +229,7 @@ export function getContextualErrorFallback(intent: string, isFrench: boolean): {
 export async function sendChunkedMessage(
   sendMessage: (text: string) => Promise<void>,
   text: string,
-  maxLength = 200,
+  maxLength = 4000,
   delayMs = 200
 ): Promise<void> {
   const chunks = chunkResponseForWhatsApp(text, maxLength);
@@ -255,7 +255,7 @@ export async function sendChunkedMessage(
  * @param maxLength - Maximum length per chunk (default: 200 characters)
  * @returns Array of text chunks
  */
-export function chunkResponseForWhatsApp(text: string, maxLength = 200): string[] {
+export function chunkResponseForWhatsApp(text: string, maxLength = 4000): string[] {
   if (text.length <= maxLength) {
     return [text];
   }

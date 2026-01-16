@@ -10,6 +10,12 @@ export interface FlowResponse {
   buttons?: string[]; // Optional buttons for interactive messages
   isComplete: boolean; // Whether the flow is finished
   nextNodeId?: string; // Next node to transition to
+  bookingRequest?: { // Optional: request to book a restaurant
+    restaurantName: string;
+    date?: string;
+    time?: string;
+    guests?: number;
+  };
 }
 
 /**
@@ -125,6 +131,85 @@ function getHotelInfoText(service: string, language: 'french' | 'english'): stri
 }
 
 /**
+ * Get full hotel information text in conversational format.
+ * Generates all hotel information in paragraphs (no lists, no markdown).
+ */
+function getFullHotelInfoText(language: 'french' | 'english'): string {
+  const { rules } = hotelConfig;
+  const parts: string[] = [];
+  
+  if (language === 'french') {
+    // Check-in / Check-out
+    parts.push(`Le check-in se fait à partir de ${rules.checkIn} et le check-out avant ${rules.checkOut}. Si vous avez besoin de modifier ces horaires, n'hésitez pas à contacter la réception.`);
+    
+    // Parking
+    parts.push(`Un parking privé est disponible à 50 euros par jour. La réservation est recommandée et peut être effectuée à la réception.`);
+    
+    // WiFi
+    parts.push(`Le Wi-Fi est gratuit et disponible dans tout l'hôtel, y compris dans toutes les chambres et les espaces publics. Un terminal internet est également disponible dans le lobby.`);
+    
+    // Bagages
+    parts.push(`Une consigne sécurisée est accessible 24h sur 24 pour vos bagages. Vous pouvez y déposer vos bagages avant le check-in ou après le check-out.`);
+    
+    // Animaux
+    parts.push(`Les animaux ne sont pas autorisés dans l'hôtel.`);
+    
+    // Enfants
+    parts.push(`Pour les enfants, les lits bébé sont gratuits pour les moins de 2 ans. Un lit supplémentaire coûte 60 euros par nuit pour les enfants de 2 à 16 ans, avec un maximum d'un lit supplémentaire par chambre. Les enfants ne peuvent pas dormir dans le lit de leurs parents pour des raisons de sécurité.`);
+    
+    // Petit-déjeuner
+    parts.push(`Le petit déjeuner est disponible dans la salle de petit déjeuner ou en chambre. Les horaires sont de 7h30 à 10h30.`);
+    
+    // Climatisation
+    parts.push(`La climatisation individuelle est disponible dans toutes les chambres pendant la saison estivale.`);
+    
+    // Coffre-fort
+    parts.push(`Chaque chambre dispose d'un coffre-fort privé pour vos objets de valeur.`);
+    
+    // Transport
+    parts.push(`Les navettes aéroport peuvent être réservées à la réception. Les taxis et VTC pour les gares peuvent être réservés par la réception.`);
+    
+    // Langues
+    parts.push(`L'équipe parle français et anglais couramment. D'autres langues sont disponibles à la réception : espagnol, russe, arabe et ukrainien.`);
+  } else {
+    // Check-in / Check-out
+    parts.push(`Check-in is from ${rules.checkIn} and check-out is before ${rules.checkOut}. If you need to modify these times, please contact reception.`);
+    
+    // Parking
+    parts.push(`Private parking is available at 50 euros per day. Reservation is recommended and can be made at reception.`);
+    
+    // WiFi
+    parts.push(`Free Wi-Fi is available throughout the hotel, including all rooms and public areas. An internet terminal is also available in the lobby.`);
+    
+    // Luggage
+    parts.push(`Secure luggage storage is accessible 24/7. You can store your luggage there before check-in or after check-out.`);
+    
+    // Pets
+    parts.push(`Pets are not allowed in the hotel.`);
+    
+    // Children
+    parts.push(`For children, baby beds are free for under 2 years old. An extra bed costs 60 euros per night for children ages 2-16, with a maximum of one extra bed per room. Children cannot sleep in their parents' bed for safety reasons.`);
+    
+    // Breakfast
+    parts.push(`Breakfast is available in the breakfast room or in-room. Hours are from 7:30 AM to 10:30 AM.`);
+    
+    // AC
+    parts.push(`Individual air conditioning is available in all rooms during the summer season.`);
+    
+    // Safe
+    parts.push(`Each room has a private safe for your valuables.`);
+    
+    // Transport
+    parts.push(`Airport shuttles can be booked at reception. Taxis and VTCs for train stations can be booked by the reception.`);
+    
+    // Languages
+    parts.push(`The team speaks French and English fluently. Other languages available at reception include Spanish, Russian, Arabic, and Ukrainian.`);
+  }
+  
+  return parts.join('\n\n');
+}
+
+/**
  * Format recommendation list as conversational text.
  */
 function formatRecommendationsList(items: Recommendation[], language: 'french' | 'english'): string {
@@ -186,27 +271,11 @@ const hotelInfoFlow: Flow = {
       id: 'menu',
       type: 'menu',
       getResponse: (language) => {
-        const text = language === 'french'
-          ? `Que souhaitez-vous savoir sur l'hôtel ?`
-          : `What would you like to know about the hotel?`;
+        // Display all hotel information directly - no follow-up questions
+        const text = getFullHotelInfoText(language);
         
-        const buttons = language === 'french'
-          ? [
-              'Check-in / Check-out',
-              'Parking',
-              'WiFi',
-              'Services',
-              'Autre'
-            ]
-          : [
-              'Check-in / Check-out',
-              'Parking',
-              'WiFi',
-              'Services',
-              'Other'
-            ];
-        
-        return { text, buttons, isComplete: false, nextNodeId: 'handle-menu' };
+        // No buttons, complete immediately
+        return { text, isComplete: true };
       },
     },
     'handle-menu': {
@@ -220,7 +289,7 @@ const hotelInfoFlow: Flow = {
           'check-in': 'check-in',
           'checkout': 'check-in',
           'check out': 'check-in',
-          'check-in / check-out': 'check-in',
+          'check-in & out': 'check-in',
           'parking': 'parking',
           'wifi': 'wifi',
           'wi-fi': 'wifi',
@@ -239,8 +308,8 @@ const hotelInfoFlow: Flow = {
             : `Which service are you interested in?`;
           
           const buttons = language === 'french'
-            ? ['Bagagerie', 'Animaux', 'Enfants', 'Petit déjeuner', 'Autre']
-            : ['Luggage', 'Pets', 'Children', 'Breakfast', 'Other'];
+            ? ['Wifi & Parking', 'Petit déjeuner', 'Autre']
+            : ['Wifi & Parking', 'Breakfast', 'Other'];
           
           return { text, buttons, isComplete: false, nextNodeId: 'handle-services' };
         }
@@ -293,17 +362,27 @@ const hotelInfoFlow: Flow = {
           'coffre': 'safe',
           'safe': 'safe',
           'coffre-fort': 'safe',
+          'wifi & parking': 'wifi_parking',
         };
         
         // Try exact match first
         if (serviceKeywordMap[input]) {
-          const text = getHotelInfoText(serviceKeywordMap[input], language);
+          const key = serviceKeywordMap[input];
+          if (key === 'wifi_parking') {
+            const text = `${getHotelInfoText('wifi', language)}\n\n${getHotelInfoText('parking', language)}`;
+            return { text, isComplete: true };
+          }
+          const text = getHotelInfoText(key, language);
           return { text, isComplete: true };
         }
         
         // Try partial match
         for (const [keyword, serviceKey] of Object.entries(serviceKeywordMap)) {
           if (input.includes(keyword)) {
+            if (serviceKey === 'wifi_parking') {
+              const text = `${getHotelInfoText('wifi', language)}\n\n${getHotelInfoText('parking', language)}`;
+              return { text, isComplete: true };
+            }
             const text = getHotelInfoText(serviceKey, language);
             return { text, isComplete: true };
           }
@@ -328,21 +407,17 @@ const recommendationsFlow: Flow = {
       getResponse: (language) => {
         const text = language === 'french'
           ? `Quel type de recommandation cherchez-vous ?`
-          : `What type of recommendation are you looking for?`;
+          : `What type of recommendation are you looking for ?`;
         
         const buttons = language === 'french'
           ? [
               'Restaurants',
               'Boulangeries',
-              'Supermarchés',
-              'Salles de sport',
               'Autre'
             ]
           : [
               'Restaurants',
               'Bakeries',
-              'Supermarkets',
-              'Gyms',
               'Other'
             ];
         
@@ -379,19 +454,19 @@ const recommendationsFlow: Flow = {
         // Try exact match first
         const category = categoryMap[input];
         if (category === 'other') {
-          return { text: '', isComplete: true }; // Signal to use AI
+          return { text: '', isComplete: true };
         }
         
-        if (category && category !== 'other') {
-          const items = recommendations.filter(r => r.type === category);
+        if (category) {
+          const items = recommendations.filter(r => r.type === category as any);
           const text = formatRecommendationsList(items, language);
           
           // For restaurants and gyms, offer detail buttons
-          if ((category === 'restaurant' || category === 'gym') && items.length > 0) {
-            const buttons = items.map(r => r.name).slice(0, 3);
+          if (category === 'restaurant' && items.length > 0) {
+            // Max 2 restaurant buttons + "See more" or "No thanks"
+            const buttons = items.map(r => r.name).slice(0, 2);
             buttons.push(language === 'french' ? 'Non merci' : 'No thanks');
-            const nextNodeId = category === 'restaurant' ? 'handle-restaurant-detail' : 'handle-gym-detail';
-            return { text, buttons, isComplete: false, nextNodeId };
+            return { text, buttons, isComplete: false, nextNodeId: 'handle-restaurant-detail' };
           }
           
           return { text, isComplete: true };
@@ -424,6 +499,9 @@ const recommendationsFlow: Flow = {
       getResponse: (language, data, userInput) => {
         const input = normalizeInput(userInput || '');
         
+        // Debug log
+        console.log('[QCM] handle-restaurant-detail - Input:', input);
+        
         // Check for exit keywords
         const exitKeywords = ['non', 'no', 'merci', 'thanks', 'no thanks', 'non merci'];
         if (exitKeywords.some(keyword => input === keyword || input.includes(keyword))) {
@@ -433,19 +511,115 @@ const recommendationsFlow: Flow = {
           return { text, isComplete: true };
         }
         
-        // Find restaurant by name (case-insensitive, partial match)
-        const restaurant = recommendations.find(r => 
-          r.type === 'restaurant' && 
-          (normalizeInput(r.name).includes(input) || input.includes(normalizeInput(r.name)))
-        );
+        // Check for booking keywords - more comprehensive patterns
+        const bookingPatterns = language === 'french' 
+          ? [
+              /\b(réserver|reservation|reserve|réserve)\b/i,
+              /\b(table|place)\b/i,
+              /\b(pour|à)\s+(\d+)\s*(personnes?|gens)/i,
+              /\b(je\s+veux|je\s+voudrais|peux|peut|pouvez)\s+(réserver|reserver)/i,
+            ]
+          : [
+              /\b(book|reserve|reservation|booking)\b/i,
+              /\b(table|place)\b/i,
+              /\b(for|with)\s+(\d+)\s*(people|persons?|guests?)/i,
+              /\b(i\s+want|i\s+would\s+like|can\s+you|could\s+you)\s+(book|reserve)/i,
+            ];
+        
+        const isBookingRequest = bookingPatterns.some(pattern => pattern.test(input));
+        
+        // Get all restaurants
+        const restaurants = recommendations.filter(r => r.type === 'restaurant');
+        
+        // Helper: remove articles (le, la, les, the) for matching
+        const removeArticles = (str: string): string => {
+          return str.replace(/^(le|la|les|the)\s+/i, '').trim();
+        };
+        
+        // Helper: extract name without articles
+        const normalizeRestaurantName = (name: string): string => {
+          const normalized = normalizeInput(name);
+          const withoutArticles = removeArticles(normalized);
+          return withoutArticles;
+        };
+        
+        // Find restaurant by name - improved matching strategy:
+        // 1. Exact match (normalized)
+        // 2. Exact match without articles
+        // 3. Contains match (normalized)
+        // 4. Contains match without articles
+        let restaurant = restaurants.find(r => {
+          const normalizedName = normalizeInput(r.name);
+          const nameWithoutArticles = normalizeRestaurantName(r.name);
+          const inputWithoutArticles = removeArticles(input);
+          
+          // Exact match (normalized)
+          if (normalizedName === input) {
+            console.log('[QCM] Restaurant found - exact match:', r.name);
+            return true;
+          }
+          
+          // Exact match without articles
+          if (nameWithoutArticles === inputWithoutArticles) {
+            console.log('[QCM] Restaurant found - exact match without articles:', r.name);
+            return true;
+          }
+          
+          // Contains match (normalized)
+          if (normalizedName.includes(input) || input.includes(normalizedName)) {
+            console.log('[QCM] Restaurant found - contains match:', r.name);
+            return true;
+          }
+          
+          // Contains match without articles
+          if (nameWithoutArticles.includes(inputWithoutArticles) || inputWithoutArticles.includes(nameWithoutArticles)) {
+            console.log('[QCM] Restaurant found - contains match without articles:', r.name);
+            return true;
+          }
+          
+          return false;
+        });
+        
+        // Debug log if not found
+        if (!restaurant) {
+          console.log('[QCM] Restaurant not found for input:', input);
+          console.log('[QCM] Available restaurants:', restaurants.map(r => normalizeInput(r.name)));
+          console.log('[QCM] Available without articles:', restaurants.map(r => normalizeRestaurantName(r.name)));
+        }
+        
+        if (restaurant && isBookingRequest) {
+          // Extract number of guests if mentioned
+          const guestMatch = input.match(/(\d+)\s*(personnes?|people|guests?|personne)/i);
+          const guests = guestMatch ? parseInt(guestMatch[1], 10) : undefined;
+          
+          console.log('[QCM] Booking request detected:', { restaurant: restaurant.name, guests });
+          
+          // Return booking request
+          return {
+            text: language === 'french'
+              ? `Je prépare votre réservation pour ${restaurant.name}...`
+              : `Preparing your reservation for ${restaurant.name}...`,
+            isComplete: false,
+            bookingRequest: {
+              restaurantName: restaurant.name,
+              guests,
+            },
+          };
+        }
         
         if (restaurant) {
+          console.log('[QCM] Restaurant details requested:', restaurant.name);
           const text = getRecommendationDetails(restaurant, language);
           return { text, isComplete: true };
         }
         
-        // Default: use AI
-        return { text: '', isComplete: true };
+        // Restaurant not found - return error message instead of using AI
+        const errorText = language === 'french'
+          ? `Je n'ai pas trouvé de restaurant correspondant à "${userInput}". Pouvez-vous réessayer avec un nom plus précis ou voir la liste complète des restaurants ?`
+          : `I couldn't find a restaurant matching "${userInput}". Could you try again with a more specific name or see the full list of restaurants?`;
+        
+        console.log('[QCM] Restaurant not found, returning error message');
+        return { text: errorText, isComplete: true };
       },
     },
     'handle-gym-detail': {

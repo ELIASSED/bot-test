@@ -97,15 +97,18 @@ export async function sendWhatsAppInteractiveMessage(
     );
   }
 
-  if (buttons.length === 0 || buttons.length > 3) {
+  if (buttons.length === 0) {
     throw new ChatSDKError(
       "bad_request:api",
-      "WhatsApp interactive messages require 1-3 buttons"
+      "WhatsApp interactive messages require at least 1 button"
     );
   }
 
+  // Slice buttons to max 3 (WhatsApp limit)
+  const finalButtons = buttons.slice(0, 3);
+
   // Truncate button labels to 20 characters (WhatsApp limit)
-  const normalizedButtons = buttons.slice(0, 3).map(btn => ({
+  const normalizedButtons = finalButtons.map(btn => ({
     type: "reply",
     reply: {
       id: btn.toLowerCase().replace(/\s+/g, "_").substring(0, 20),

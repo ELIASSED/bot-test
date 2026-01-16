@@ -49,6 +49,7 @@
     "@vercel/otel": "^1.12.0",
     "@xyflow/react": "^12.10.0",
     "ai": "6.0.0-beta.159",
+    "axios": "^1.13.2",
     "bcrypt-ts": "^5.0.2",
     "better-sqlite3": "^12.6.0",
     "class-variance-authority": "^0.7.1",

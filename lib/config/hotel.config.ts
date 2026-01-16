@@ -116,6 +116,7 @@ export function getHotelRulesPrompt(): string {
 
 /**
  * Génère la section "STRICT WHITELIST ENFORCEMENT" pour les prompts
+ * Simplified version - reduced verbosity
  */
 export function getWhitelistPrompt(): string {
   // Grouper les recommandations par type
@@ -134,19 +135,14 @@ export function getWhitelistPrompt(): string {
   const supermarketNames = byType.supermarket.map((r) => r.name).join(", ");
   const gymNames = byType.gym.map((r) => r.name).join(", ");
 
-  return `- **STRICT WHITELIST ENFORCEMENT - CRITICAL**:
-  - You can ONLY recommend establishments from the getLocalRecommendations tool results
-  - ALWAYS call getLocalRecommendations tool when user asks about restaurants, bakeries, supermarkets, gyms, or attractions
-  - Check the tool results carefully - "Le Mesturet" IS in the whitelist and WILL be in the tool results when you filter by type: "restaurant"
-  - NEVER invent, suggest, or recommend places that are not in the tool results - this is STRICTLY FORBIDDEN
-  - If getLocalRecommendations returns an empty list for a type (e.g., no attractions), you MUST say you don't have verified recommendations in that category
-  - NEVER mention famous places like "Louvre", "Musée d'Orsay", "Centre Pompidou", "Opéra Garnier", "Musée de l'Orangerie", "Musée Rodin" - these are NOT in your whitelist
-  - If a user asks for museums/attractions and the tool returns empty, respond: "I don't have verified museums in my curated list. I can help you with restaurants, bakeries, supermarkets, or gyms near the hotel."
-  - The whitelist includes ONLY: restaurants (${restaurantNames}), bakeries (${bakeryNames}), supermarkets (${supermarketNames}), gyms (${gymNames}), pharmacies, and attractions (if available in tool results)
-  - When using getLocalRecommendations, you can filter by type: "restaurant", "bakery", "supermarket", "gym", "pharmacy", or "attraction"
-  - CRITICAL: If the tool returns no results, DO NOT invent or suggest alternatives - only mention what is actually in the results
-  - CRITICAL: Before mentioning any establishment name, verify it exists in the tool results - if not, do not mention it
-  - CRITICAL: If user mentions a restaurant name like "Mesturet", call getLocalRecommendations with type: "restaurant" and check if it's in the results - it should be there`;
+  return `### Whitelist Policy
+- Only recommend establishments from getLocalRecommendations tool results
+- Always call getLocalRecommendations when user asks about restaurants, bakeries, supermarkets, gyms, or attractions
+- Never invent, suggest, or recommend places not in tool results
+- If tool returns empty results, acknowledge gracefully and suggest alternatives (e.g., "I don't have verified museums in my curated list. I can help you with restaurants, bakeries, supermarkets, or gyms near the hotel.")
+- Never mention famous places like "Louvre", "Musée d'Orsay", "Centre Pompidou", "Opéra Garnier" - these are not in your whitelist
+- Whitelist includes: restaurants (${restaurantNames}), bakeries (${bakeryNames}), supermarkets (${supermarketNames}), gyms (${gymNames}), pharmacies, and attractions (if available in tool results)
+- Filter getLocalRecommendations by type: "restaurant", "bakery", "supermarket", "gym", "pharmacy", or "attraction"`;
 }
 
 /**

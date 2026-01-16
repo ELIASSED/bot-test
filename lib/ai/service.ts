@@ -18,6 +18,9 @@ import { createDocument } from "./tools/create-document";
 import { updateDocument } from "./tools/update-document";
 import { requestSuggestions } from "./tools/request-suggestions";
 import { getLocalRecommendations } from "./tools/get-local-recommendations";
+import { bookRestaurant } from "./tools/book-restaurant";
+import { getDirections } from "./tools/get-directions";
+import { getPublicTransport } from "./tools/get-public-transport";
 
 interface GenerateAIResponseOptions {
   messages: ChatMessage[];
@@ -26,6 +29,7 @@ interface GenerateAIResponseOptions {
   session?: any; // To support tool permissions/auth
   isWhatsApp?: boolean; // Use WhatsApp-specific prompt and settings
   personaId?: string; // Persona ID for personalized responses
+  guestInfo?: any; // Medialog guest information
 }
 
 export async function generateAIStream({
@@ -33,18 +37,22 @@ export async function generateAIStream({
   selectedChatModel = "mistral-large-latest",
   requestHints,
   session,
+  guestInfo,
 }: GenerateAIResponseOptions) {
   const model = getLanguageModel(selectedChatModel) as any;
 
   return streamText({
     model,
-    system: systemPrompt({ selectedChatModel, requestHints }),
+    system: systemPrompt({ selectedChatModel, requestHints, guestInfo }),
     messages: await convertToModelMessages(messages),
     experimental_maxSteps: 5,
     experimental_transform: smoothStream({ chunking: "word" }),
     tools: {
       getWeather,
       getLocalRecommendations,
+      bookRestaurant,
+      getDirections,
+      getPublicTransport,
     },
     experimental_telemetry: {
       isEnabled: isProductionEnvironment,
@@ -62,6 +70,7 @@ export async function generateAIText({
   requestHints,
   isWhatsApp = false,
   personaId = "jean-pierre",
+  guestInfo,
 }: GenerateAIResponseOptions) {
   const model = getLanguageModel(selectedChatModel) as any;
 
@@ -69,12 +78,13 @@ export async function generateAIText({
 
   const result = await generateText({
     model,
-    system: systemPrompt({ selectedChatModel, requestHints, isWhatsApp, personaId }),
+    system: systemPrompt({ selectedChatModel, requestHints, isWhatsApp, personaId, guestInfo }),
     messages: convertedMessages,
     maxSteps: isWhatsApp ? 25 : 10, // More steps for WhatsApp to ensure tool results are processed and text is generated
     onStepFinish: (step: any) => {
       console.log(`--- STEP FINISHED (WhatsApp: ${isWhatsApp}) ---`);
-      console.log(`Step Type: ${step.stepType}`);
+      console.log(`Step Keys: ${Object.keys(step).join(', ')}`);
+      console.log(`Step Type: ${step.stepType || step.type}`);
       console.log(`Text: "${step.text || ""}"`);
       console.log(`Tool Calls: ${step.toolCalls?.length || 0}`);
       if (step.toolResults && step.toolResults.length > 0) {
@@ -97,6 +107,9 @@ export async function generateAIText({
     tools: {
       getWeather,
       getLocalRecommendations,
+      bookRestaurant,
+      getDirections,
+      getPublicTransport,
     },
     experimental_telemetry: {
       isEnabled: isProductionEnvironment,
@@ -108,7 +121,7 @@ export async function generateAIText({
   if (isWhatsApp) {
     console.log(`\n📱 WhatsApp AI Response Summary:`);
     console.log(`  Final Text: "${result.text || "(empty)"}"`);
-    console.log(`  Finish Reason: ${result.finishReason}`);
+    console.log(`  Finish Reason:`, result.finishReason);
     console.log(`  Total Steps: ${result.steps.length}`);
     if (!result.text || !result.text.trim()) {
       console.error("❌ WARNING: Empty response generated for WhatsApp!");

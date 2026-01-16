@@ -66,12 +66,25 @@ export function detectEnglish(text: string): boolean {
  * @returns 'french' | 'english' | 'other'
  */
 export function detectLanguage(text: string): 'french' | 'english' | 'other' {
+  // First check for French (priority)
   if (detectFrench(text)) {
     return 'french';
   }
+  
+  // Then check for English
   if (detectEnglish(text)) {
     return 'english';
   }
+  
+  // For common button words that are the same in both languages, check context
+  // If it's a single common word like "Restaurants", "Recommendations", prefer French
+  // as the default since the hotel is in Paris
+  const normalized = text.trim().toLowerCase();
+  const commonButtonWords = ['restaurants', 'recommendations', 'restaurant', 'recommendation', 'hotel info', 'questions hôtel'];
+  if (commonButtonWords.includes(normalized)) {
+    return 'french'; // Default to French for common button words in Paris hotel context
+  }
+  
   return 'other';
 }
 

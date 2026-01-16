@@ -22,6 +22,8 @@ import { getInitialFlowResponse, executeFlowNode, flows, type FlowResponse } fro
 import { loadFlowState, saveFlowState, clearFlowState, type FlowState } from "@/lib/whatsapp/flow-state";
 import { ChatMessage } from "@/lib/types";
 import { hotelConfig } from "@/lib/config/hotel.config";
+import { identifyGuest } from "@/lib/medialog";
+import { bookRestaurant } from "@/lib/ai/tools/book-restaurant";
 
 /**
  * Helper function to send flow response (handles buttons and chunking).
@@ -39,7 +41,7 @@ async function sendFlowResponse(
     await sendChunkedMessage(
       (text) => sendWhatsAppMessage(from, text),
       response.text,
-      200,
+      4000,
       200
     );
   }
@@ -88,11 +90,22 @@ export async function POST(request: Request) {
         for (const change of entry.changes) {
           if (change.value?.messages) {
             for (const message of change.value.messages) {
-              if (message.type === "text" && message.from && message.id && message.text?.body) {
-                const from = message.from;
-                const messageText = message.text.body;
-                const messageId = message.id;
+              let from = message.from;
+              let messageText = "";
+              let messageId = message.id;
 
+              if (message.type === "text" && message.text?.body) {
+                messageText = message.text.body;
+              } else if (message.type === "interactive") {
+                const interactive = (message as any).interactive;
+                if (interactive?.type === "button_reply" && interactive.button_reply?.title) {
+                  messageText = interactive.button_reply.title;
+                } else if (interactive?.type === "list_reply" && interactive.list_reply?.title) {
+                  messageText = interactive.list_reply.title;
+                }
+              }
+
+              if (from && messageId && messageText) {
                 // Basic input validation
                 if (from.length > 20 || messageText.length > 4096 || messageId.length > 100) {
                   console.warn("Invalid message data received, skipping");
@@ -123,6 +136,17 @@ async function processWhatsAppMessage(from: string, text: string, whatsappMessag
   // 1. Get or create user and chat session
   const userId = await getOrCreateWhatsAppUser(from);
   const { chatId, isNewChat } = await getOrCreateWhatsAppChat(userId);
+
+  // 1.5. Try to identify guest via Medialog
+  let guestInfo = null;
+  try {
+    guestInfo = await identifyGuest(from);
+    if (guestInfo) {
+      console.log(`[Medialog] Guest identified: ${guestInfo.firstName} ${guestInfo.lastName}`);
+    }
+  } catch (error) {
+    console.error(`[Medialog] Error identifying guest for ${from}:`, error);
+  }
 
   // 2.5. Check if this is the first message in the chat (welcome message)
   const existingMessages = await getMessagesByChatId({ id: chatId });
@@ -180,6 +204,47 @@ async function processWhatsAppMessage(from: string, text: string, whatsappMessag
     const flowResponse = executeFlowNode(currentFlowState.flowId, currentFlowState, text);
     
     if (flowResponse && flowResponse.text) {
+      // Check if this is a booking request
+      if (flowResponse.bookingRequest) {
+        try {
+          // Call bookRestaurant tool - access execute function from the tool
+          const bookingResult = await (bookRestaurant as any).execute(flowResponse.bookingRequest);
+          
+          // Format the response based on booking result
+          let bookingMessage = '';
+          if (bookingResult.error) {
+            bookingMessage = currentFlowState.language === 'french'
+              ? `Désolé, ${bookingResult.error}`
+              : `Sorry, ${bookingResult.error}`;
+          } else if (bookingResult.bookingLink) {
+            bookingMessage = currentFlowState.language === 'french'
+              ? `Voici le lien de réservation pour ${bookingResult.restaurant.name}: ${bookingResult.bookingLink}\n\n${bookingResult.restaurant.address}${bookingResult.restaurant.phone ? `\nTéléphone: ${bookingResult.restaurant.phone}` : ''}`
+              : `Here is the booking link for ${bookingResult.restaurant.name}: ${bookingResult.bookingLink}\n\n${bookingResult.restaurant.address}${bookingResult.restaurant.phone ? `\nPhone: ${bookingResult.restaurant.phone}` : ''}`;
+          } else if (bookingResult.restaurant) {
+            bookingMessage = currentFlowState.language === 'french'
+              ? `${bookingResult.message || "Ce restaurant n'a pas de réservation en ligne. Veuillez les contacter directement."}\n\n${bookingResult.restaurant.address}${bookingResult.restaurant.phone ? `\nTéléphone: ${bookingResult.restaurant.phone}` : ''}`
+              : `${bookingResult.message || "This restaurant doesn't have online booking. Please contact them directly."}\n\n${bookingResult.restaurant.address}${bookingResult.restaurant.phone ? `\nPhone: ${bookingResult.restaurant.phone}` : ''}`;
+          }
+          
+          // Send booking response
+            await sendChunkedMessage(
+              (text) => sendWhatsAppMessage(from, text),
+              bookingMessage,
+              4000,
+              200
+            );
+          await saveAssistantMessage(chatId, bookingMessage);
+          
+          // Clear flow state after booking
+          await clearFlowState(chatId);
+          console.log(`✅ Restaurant booking completed for ${flowResponse.bookingRequest.restaurantName}`);
+          return;
+        } catch (error) {
+          console.error('Error booking restaurant:', error);
+          // Fall through to send the flow response text
+        }
+      }
+      
       // Flow handled the response - use helper functions
       await sendFlowResponse(from, flowResponse);
       await saveAssistantMessage(chatId, flowResponse.text);
@@ -230,17 +295,8 @@ async function processWhatsAppMessage(from: string, text: string, whatsappMessag
   }
   
   // If language is not FR/EN, or routing says use AI, continue with AI flow
-  // 4.6. Send immediate acknowledgment message (skip for first message to avoid duplicate with welcome)
-  if (!isFirstMessage && !routing.useQCM) {
-    try {
-      const isFrench = detectFrench(text);
-      const acknowledgment = getAcknowledgmentMessage(isFrench);
-      await sendWhatsAppMessage(from, acknowledgment);
-    } catch (error) {
-      // Don't fail the whole flow if acknowledgment fails
-      console.warn(`Failed to send acknowledgment to ${from}:`, error);
-    }
-  }
+  // 4.6. Acknowledgment message disabled - users don't want "Looking into that..." messages
+  // Removed acknowledgment to provide faster, direct responses
 
   // 5. Get context (last 10 messages) - limit to prevent context bloat
   const previousMessages = await getMessagesByChatId({ id: chatId });
@@ -248,7 +304,7 @@ async function processWhatsAppMessage(from: string, text: string, whatsappMessag
   // Limit to last 20 messages max to prevent context bloat and maintain performance
   const limitedMessages = previousMessages.slice(-20);
   const allContextMessages = convertDBMessagesToChatMessages(limitedMessages);
-  const context: ChatMessage[] = allContextMessages.filter(m => {
+  let context: ChatMessage[] = allContextMessages.filter(m => {
     if (m.role === "assistant") {
       const hasText = m.parts.some((p) => p.type === "text" && (p as { text?: string }).text?.trim());
       const hasTools = m.parts.some((p) => typeof p.type === "string" && p.type.startsWith("tool-"));
@@ -256,6 +312,20 @@ async function processWhatsAppMessage(from: string, text: string, whatsappMessag
     }
     return true;
   });
+  
+  // If the last user message is just "Autre" or "Other", replace it with a more explicit message
+  // This prevents AI from hallucinating responses based on previous context
+  if (context.length > 0) {
+    const lastMessage = context[context.length - 1];
+    if (lastMessage.role === "user") {
+      const lastText = lastMessage.parts.find(p => p.type === "text") as { text?: string } | undefined;
+      if (lastText?.text && (lastText.text.toLowerCase().trim() === 'autre' || lastText.text.toLowerCase().trim() === 'other')) {
+        const isFrench = routing.language === 'french';
+        lastText.text = isFrench ? "J'ai une autre question" : "I have another question";
+        console.log(`[QCM] Replaced "Autre"/"Other" with explicit question in context`);
+      }
+    }
+  }
 
 
   // 7. Generate AI response with WhatsApp mode enabled
@@ -272,6 +342,7 @@ async function processWhatsAppMessage(from: string, text: string, whatsappMessag
         country: "France",
       },
       isWhatsApp: true, // Enable WhatsApp-specific prompt and settings
+      guestInfo, // Inject identified guest information
     });
     
     // Log detailed structure of steps and toolResults for debugging
@@ -308,14 +379,15 @@ async function processWhatsAppMessage(from: string, text: string, whatsappMessag
     
     // Si le texte est vide mais qu'il y a eu des appels d'outils, on peut extraire du texte des étapes
     if (!aiResponse && result.steps && result.steps.length > 0) {
-      // Chercher du texte dans les dernières étapes
-      for (let i = result.steps.length - 1; i >= 0; i--) {
-        const step = result.steps[i] as any;
-        if (step?.text && typeof step.text === 'string' && step.text.trim()) {
-          aiResponse = step.text.trim();
-          if (aiResponse) {
-            console.log(`[WhatsApp Response] Found text in step ${i}: "${aiResponse.substring(0, 100)}"`);
-          }
+      console.log(`[WhatsApp Response] Initial text empty. Total steps: ${result.steps.length}`);
+      
+      // Chercher du texte dans toutes les étapes (pas seulement la dernière)
+      for (const step of result.steps) {
+        const anyStep = step as any;
+        if (anyStep?.text && typeof anyStep.text === 'string' && anyStep.text.trim()) {
+          const foundText = anyStep.text.trim();
+          aiResponse = foundText;
+          console.log(`[WhatsApp Response] Found text in step: "${foundText.substring(0, 50)}..."`);
           break;
         }
       }
@@ -324,10 +396,11 @@ async function processWhatsAppMessage(from: string, text: string, whatsappMessag
       if (!aiResponse && result.steps && result.steps.length > 0) {
         // Collecter tous les résultats d'outils
         const allToolResults: Array<{ toolName: string; result: any }> = [];
-        for (let i = result.steps.length - 1; i >= 0; i--) {
-          const step = result.steps[i] as any;
-          const toolResults = step?.toolResults || [];
+        for (const step of result.steps) {
+          const anyStep = step as any;
+          const toolResults = anyStep?.toolResults || [];
           for (const toolResult of toolResults) {
+            // New structure: toolResult.result or toolResult.output
             const actualResult = toolResult?.result || toolResult?.output || toolResult;
             const toolName = toolResult?.toolName || (toolResult as any)?.toolCall?.toolName;
             if (toolName && actualResult) {
@@ -338,19 +411,24 @@ async function processWhatsAppMessage(from: string, text: string, whatsappMessag
         
         // Si on a des résultats d'outils mais pas de texte, forcer une nouvelle génération
         if (allToolResults.length > 0) {
-          console.log(`[WhatsApp Response] Found ${allToolResults.length} tool results but no text - forcing text generation`);
+          console.log(`[WhatsApp Response] Found ${allToolResults.length} tool results but no text - forcing text generation from results`);
           
           try {
-            // Créer un message système qui force la génération de texte à partir des résultats
+            // Créer un contexte textuel détaillé à partir des résultats d'outils
             const toolResultsContext = allToolResults.map(tr => {
-              if (tr.toolName === 'getLocalRecommendations' && Array.isArray(tr.result)) {
-                return `Tool ${tr.toolName} returned ${tr.result.length} recommendations: ${tr.result.map((r: any) => r.name).filter(Boolean).join(', ')}`;
-              } else if (tr.toolName === 'getWeather' && tr.result) {
-                const w = tr.result as any;
-                return `Tool ${tr.toolName} returned: temperature ${w.temperature}${w.unit || '°C'}, condition: ${w.condition}`;
+              const res = tr.result;
+              if (tr.toolName === 'getLocalRecommendations' && Array.isArray(res)) {
+                return `Tool ${tr.toolName} returned ${res.length} recommendations: ${res.map((r: any) => `${r.name} (${r.address})`).join(', ')}`;
+              } else if (tr.toolName === 'getWeather' && res) {
+                return `Tool ${tr.toolName} returned: ${res.temperature}°C, ${res.condition}`;
+              } else if (tr.toolName === 'bookRestaurant' && res) {
+                if (res.error) return `Tool ${tr.toolName} failed: ${res.error}`;
+                return `Tool ${tr.toolName} generated link for ${res.restaurant?.name || 'restaurant'}: ${res.bookingLink || 'no link available'}. Message: ${res.message || ''}`;
               }
-              return `Tool ${tr.toolName} returned results`;
-            }).join('\n');
+              return `Tool ${tr.toolName} returned: ${JSON.stringify(res).substring(0, 200)}`;
+            }).join('\n\n');
+            
+            console.log(`[WhatsApp Response] Forced context: ${toolResultsContext.substring(0, 100)}...`);
             
             // Demander au modèle de générer une réponse à partir des résultats
             const { generateUUID } = await import("@/lib/utils");
@@ -376,6 +454,7 @@ async function processWhatsAppMessage(from: string, text: string, whatsappMessag
                 country: "France",
               },
               isWhatsApp: true,
+              guestInfo,
             });
             
             if (followUpResult?.text?.trim()) {
@@ -390,7 +469,11 @@ async function processWhatsAppMessage(from: string, text: string, whatsappMessag
     }
     
     // Si finishReason est 'tool-calls' mais qu'on a du texte, on l'utilise quand même
-    if (result.finishReason === 'tool-calls' && !aiResponse) {
+    const actualFinishReason = typeof result.finishReason === 'string' 
+      ? result.finishReason 
+      : (result.finishReason as any)?.unified || (result.finishReason as any)?.raw;
+      
+    if (actualFinishReason === 'tool-calls' && !aiResponse) {
       console.warn("[WhatsApp Response] Finished with tool-calls but no text - generated fallback from tool results");
     }
     
@@ -432,7 +515,9 @@ async function processWhatsAppMessage(from: string, text: string, whatsappMessag
   // CRITICAL: This cleanup MUST be applied to ALL responses, no exceptions
   if (aiResponse && typeof aiResponse === 'string') {
     aiResponse = cleanMarkdownForWhatsApp(aiResponse);
-    console.log("Cleaned response (removed markdown/emojis):", aiResponse.substring(0, 100) + "...");
+    if (aiResponse) {
+      console.log("Cleaned response (removed markdown/emojis):", aiResponse.substring(0, 100) + "...");
+    }
   }
 
   // 9. Save AI message to DB
@@ -444,7 +529,7 @@ async function processWhatsAppMessage(from: string, text: string, whatsappMessag
     await sendChunkedMessage(
       (text) => sendWhatsAppMessage(from, text),
       aiResponse,
-      200,
+      4000,
       200
     );
     
